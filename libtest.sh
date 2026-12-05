@@ -6,7 +6,9 @@ set -u
 kit=$(cd "$(dirname "$0")" && pwd); lib=$(cd "${1:?library folder}" && pwd); R=$(cd "${2:?y---lang folder}" && pwd); Y=$R/build/release/ymm
 b=$lib/build; mkdir -p "$b"
 cmake -S "$lib" -B "$b" -DCMAKE_BUILD_TYPE=Release -DYLANG_DIR="$R" -DYLIB_KIT_DIR="$kit" > "$b/cfg.log" 2>&1 || { tail -5 "$b/cfg.log"; echo "FAIL configure"; exit 1; }
-nice cmake --build "$b" --parallel 4 2>&1 | grep -E "error|warning: " -A3 | grep -v "_deps/" | head -30
+nice cmake --build "$b" --parallel 4 > "$b/build.log" 2>&1; rc=$?
+grep -E "error|warning: " -A3 "$b/build.log" | grep -v "_deps/" | head -30
+[ $rc = 0 ] || { echo "FAIL build"; exit 1; }
 so=$(ls "$b"/liby-*.so 2>/dev/null | head -1); [ -n "$so" ] || { echo "FAIL build"; exit 1; }
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 cp "$so" "$w"/; cp -r "$lib"/tests/. "$w"/; cd "$w"
