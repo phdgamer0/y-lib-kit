@@ -263,12 +263,16 @@ class Class {
 	std::string module;
 	std::vector<std::string> jsonMethods;
 	std::string ctorJson = "null", doc;
-	std::function<void(void *)> release;
 	// The object holds only a ticket number, in a field no script can name; the pointer lives here. The VM runs
 	// __destruct__ on a stand-in object that has the fields, so the object's address cannot be the key. A copy
 	// (`$o`) shares the ticket: once either is closed the other reports "closed" instead of touching freed memory.
-	std::unordered_map<long long, void *> handles;
-	long long nextTicket = 1;
+	// A class made with inherits() shares its parent's store, so the parent's methods find the child's handles.
+	struct Store {
+		std::function<void(void *)> release;
+		std::unordered_map<long long, void *> handles;
+		long long nextTicket = 1;
+	};
+	std::shared_ptr<Store> store = std::make_shared<Store>();
 	static constexpr const char *slot = " handle";
 
 	long long ticketOf(InstanceObject *o) const {
@@ -276,17 +280,17 @@ class Class {
 		return f == o->fields.end() ? 0 : f->second.asInt();
 	}
 	void give(InstanceObject *o, void *p) {
-		handles[nextTicket] = p;
-		o->fields[slot] = Value::Int(nextTicket++);
+		store->handles[store->nextTicket] = p;
+		o->fields[slot] = Value::Int(store->nextTicket++);
 	}
 	void closeOf(InstanceObject *o) {
-		auto it = handles.find(ticketOf(o));
-		if (it == handles.end())
+		auto it = store->handles.find(ticketOf(o));
+		if (it == store->handles.end())
 			return;
 		void *p = it->second;
-		handles.erase(it);
-		if (p && release)
-			release(p);
+		store->handles.erase(it);
+		if (p && store->release)
+			store->release(p);
 	}
 
   public:
@@ -296,9 +300,25 @@ class Class {
 	}
 	const std::string &name() const { return klass->name; }
 
+	// this class is a kind of parent: it has the parent's methods (its own win), passes where the parent is
+	// asked, and shares the parent's resource store and release function. Call before anything else.
+	Class &inherits(Class &parent) {
+		store = parent.store;
+		klass->mro.resize(1);
+		for (auto *k : parent.klass->mro)
+			klass->mro.push_back(k);
+		Value pv;
+		pv.type = ValueType::CLASS;
+		pv.ref = parent.klass;
+		klass->parents.push_back(pv);
+		parentName = parent.name();
+		return *this;
+	}
+	std::string parentName;
+
 	// the class owns a C resource: `release` runs once, from close(), `delete`, or the death of the last reference
 	Class &resource(std::function<void(void *)> rel) {
-		release = std::move(rel);
+		store->release = std::move(rel);
 		auto closer = [this](const std::vector<Value> &a, int, int) -> Value {
 			if (!a.empty() && a[0].type == ValueType::INSTANCE)
 				closeOf(static_cast<InstanceObject *>(a[0].ref.get()));
@@ -306,7 +326,7 @@ class Class {
 		};
 		klass->methods["__destruct__"] = ClassObject::MethodInfo{Value::Native(closer), AccessLevel::PUBLIC};
 		method("close", {}, "None", "Release the resource now. Safe to call twice.", [this](Args &a) { closeOf(a.self()); return Value::None(); });
-		method("closed", {}, "bool", "True once the resource was released.", [this](Args &a) { return Value::Bool(!handles.count(ticketOf(a.self()))); });
+		method("closed", {}, "bool", "True once the resource was released.", [this](Args &a) { return Value::Bool(!store->handles.count(ticketOf(a.self()))); });
 		return *this;
 	}
 	// constructor: the implementation returns the resource (or nullptr for a class without one) and may set fields on a.self()
@@ -339,8 +359,8 @@ class Class {
 		return v;
 	}
 	void *handleOf(const Value &v, int l, int c) {
-		auto it = handles.find(ticketOf(static_cast<InstanceObject *>(v.ref.get())));
-		if (it == handles.end())
+		auto it = store->handles.find(ticketOf(static_cast<InstanceObject *>(v.ref.get())));
+		if (it == store->handles.end())
 			throw ValueError(klass->name + " is closed", l, c);
 		return it->second;
 	}
@@ -400,7 +420,7 @@ class Module {
 			std::string mj;
 			for (size_t i = 0; i < c->jsonMethods.size(); i++)
 				mj += (i ? ",\n      " : "") + c->jsonMethods[i];
-			cj += std::string(cj.empty() ? "" : ",\n    ") + "{\"name\": " + jsonStr(c->name()) + ", \"doc\": " + jsonStr(c->doc) + ", \"resource\": " + (c->release ? "true" : "false") + ", \"constructor\": " + c->ctorJson + ", \"methods\": [\n      " + mj + "]}";
+			cj += std::string(cj.empty() ? "" : ",\n    ") + "{\"name\": " + jsonStr(c->name()) + ", \"doc\": " + jsonStr(c->doc) + ", \"parent\": " + (c->parentName.empty() ? std::string("null") : jsonStr(c->parentName)) + ", \"resource\": " + (c->store->release ? "true" : "false") + ", \"constructor\": " + c->ctorJson + ", \"methods\": [\n      " + mj + "]}";
 		}
 		Value m;
 		m.type = ValueType::CLASS;
