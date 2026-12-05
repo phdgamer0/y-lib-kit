@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Build one library and check it: every tests/*.ymm must print its .expected on the VM, from .ymc and as a native
+# executable (ymm -t); then the manual in docs/ is rewritten from the library's own description.
+# usage: libtest.sh <library folder> <y---lang folder>      NEW=1 writes missing .expected files from the VM run
+set -u
+kit=$(cd "$(dirname "$0")" && pwd); lib=$(cd "${1:?library folder}" && pwd); R=$(cd "${2:?y---lang folder}" && pwd); Y=$R/build/release/ymm
+b=$lib/build; mkdir -p "$b"
+cmake -S "$lib" -B "$b" -DCMAKE_BUILD_TYPE=Release -DYLANG_DIR="$R" -DYLIB_KIT_DIR="$kit" > "$b/cfg.log" 2>&1 || { tail -5 "$b/cfg.log"; echo "FAIL configure"; exit 1; }
+nice cmake --build "$b" --parallel 4 2>&1 | grep -E "error|warning: " -A3 | grep -v "_deps/" | head -30
+so=$(ls "$b"/liby-*.so 2>/dev/null | head -1); [ -n "$so" ] || { echo "FAIL build"; exit 1; }
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+cp "$so" "$w"/; cp -r "$lib"/tests/. "$w"/; cd "$w"
+clean() { grep -v "Program finished"; }
+fail=0; n=0
+for t in *.ymm; do
+	n=$((n + 1)); x=${t%.ymm}
+	YMM_LIB_DESCRIBE=$w timeout 60 "$Y" "$t" 2>&1 | clean > "$x.vm"
+	[ -f "$x.expected" ] || { [ -n "${NEW:-}" ] && cp "$x.vm" "$lib/tests/$x.expected" && cp "$x.vm" "$x.expected" && echo "new: $x.expected"; }
+	diff "$x.expected" "$x.vm" > "$x.diff" 2>&1 || { echo "FAIL $x (vm)"; head -8 "$x.diff"; fail=1; continue; }
+	timeout 60 "$Y" -c "$t" > /dev/null 2>&1; timeout 60 "$Y" "$x.ymc" 2>&1 | clean > "$x.b"
+	cmp -s "$x.vm" "$x.b" || { echo "FAIL $x (ymc)"; diff "$x.vm" "$x.b" | head -6; fail=1; }
+	timeout 300 "$Y" -t "$t" > /dev/null 2>&1; timeout 60 ./"$x" 2>&1 | clean > "$x.n"
+	cmp -s "$x.vm" "$x.n" || { echo "FAIL $x (native)"; diff "$x.vm" "$x.n" | head -6; fail=1; }
+done
+for j in *.json; do [ -f "$j" ] && python3 "$kit/gen_docs.py" "$j" "$lib/docs"; done
+[ $fail = 0 ] && echo "$(basename "$lib"): $n test program(s) pass on vm, ymc, native"
+exit $fail

@@ -124,6 +124,24 @@ inline std::string typeOf(const Value &v) {
 	return v.type == ValueType::INSTANCE ? static_cast<InstanceObject *>(v.ref.get())->klass->name : kindName(v);
 }
 
+// bytes travel as list[int] (0..255): y-- has no byte string, and a str may not hold every byte value
+inline std::string bytesOf(const Value &v, const std::string &what, int l, int c) {
+	std::string out;
+	for (const auto &e : static_cast<ListObject *>(v.ref.get())->elements) {
+		if (e.type != ValueType::INT || e.asInt() < 0 || e.asInt() > 255)
+			throw ValueError(what + ": every element must be an int from 0 to 255", l, c);
+		out += (char)e.asInt();
+	}
+	return out;
+}
+inline Value bytesValue(const std::string &s) {
+	std::vector<Value> v;
+	v.reserve(s.size());
+	for (unsigned char ch : s)
+		v.push_back(Value::Int(ch));
+	return Value::List(v);
+}
+
 class Class;
 
 // the arguments of one call, already checked against the declaration
