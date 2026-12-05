@@ -15,7 +15,7 @@ cp "$b"/liby-*.so "$w"/; cp -r "$lib"/tests/. "$w"/
 # tests/LIBS names other libraries the tests import (one sibling folder per line); they must be built already
 [ -f "$lib/tests/LIBS" ] && while read -r dep; do cp "$lib/../$dep"/build/liby-*.so "$w"/ || { echo "FAIL: build $dep first"; exit 1; }; done < "$lib/tests/LIBS"
 cd "$w"
-clean() { grep -v "Program finished"; }
+clean() { grep -a -v "Program finished"; }
 fail=0; n=0
 for t in *.ymm; do
 	n=$((n + 1)); x=${t%.ymm}
