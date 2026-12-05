@@ -9,9 +9,12 @@ cmake -S "$lib" -B "$b" -DCMAKE_BUILD_TYPE=Release -DYLANG_DIR="$R" -DYLIB_KIT_D
 nice cmake --build "$b" --parallel 4 > "$b/build.log" 2>&1; rc=$?
 grep -E "error|warning: " -A3 "$b/build.log" | grep -v "_deps/" | head -30
 [ $rc = 0 ] || { echo "FAIL build"; exit 1; }
-so=$(ls "$b"/liby-*.so 2>/dev/null | head -1); [ -n "$so" ] || { echo "FAIL build"; exit 1; }
+ls "$b"/liby-*.so > /dev/null 2>&1 || { echo "FAIL build"; exit 1; }
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
-cp "$so" "$w"/; cp -r "$lib"/tests/. "$w"/; cd "$w"
+cp "$b"/liby-*.so "$w"/; cp -r "$lib"/tests/. "$w"/
+# tests/LIBS names other libraries the tests import (one sibling folder per line); they must be built already
+[ -f "$lib/tests/LIBS" ] && while read -r dep; do cp "$lib/../$dep"/build/liby-*.so "$w"/ || { echo "FAIL: build $dep first"; exit 1; }; done < "$lib/tests/LIBS"
+cd "$w"
 clean() { grep -v "Program finished"; }
 fail=0; n=0
 for t in *.ymm; do
