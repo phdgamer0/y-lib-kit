@@ -22,6 +22,6 @@ for t in *.ymm; do
 	timeout 300 "$Y" -t "$t" > /dev/null 2>&1; timeout 60 ./"$x" 2>&1 | clean > "$x.n"
 	cmp -s "$x.vm" "$x.n" || { echo "FAIL $x (native)"; diff "$x.vm" "$x.n" | head -6; fail=1; }
 done
-for j in *.json; do [ -f "$j" ] && python3 "$kit/gen_docs.py" "$j" "$lib/docs"; done
+for j in $(grep -l "\"module\":" *.json 2>/dev/null); do python3 "$kit/gen_docs.py" "$j" "$lib/docs"; done
 [ $fail = 0 ] && echo "$(basename "$lib"): $n test program(s) pass on vm, ymc, native"
 exit $fail
