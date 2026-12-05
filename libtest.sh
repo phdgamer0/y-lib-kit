@@ -29,7 +29,7 @@ for t in *.ymm; do
 done
 # only the modules this folder builds: a test may import other libraries, which describe themselves too
 for j in $(grep -l "\"module\":" *.json 2>/dev/null); do
-	n=$(basename "$j" .json | tr A-Z a-z); [ -f "$b/liby-$n.so" ] && python3 "$kit/gen_docs.py" "$j" "$lib/docs"
+	mod=$(basename "$j" .json | tr A-Z a-z); [ -f "$b/liby-$mod.so" ] && python3 "$kit/gen_docs.py" "$j" "$lib/docs"
 done
 [ $fail = 0 ] && echo "$(basename "$lib"): $n test program(s) pass on vm, ymc, native"
 exit $fail
