@@ -1,0 +1,52 @@
+// test library for ymmlib.hpp: plain functions, a value, a resource class, an object made by a function
+#include "../ymmlib.hpp"
+using namespace ymmlib;
+static int live = 0;
+struct Buf {
+	std::vector<double> data;
+};
+extern "C" void YlangLoadModule(std::shared_ptr<Env> env, const std::vector<std::string> &symbols) {
+	Module m(env, symbols, "KitTest", "Test library of the y-- library kit.");
+	m.fn("Add", {{"a", "int"}, {"b", "int"}}, "int", "Sum of two ints.", [](Args &a) { return Value::Int(a.i(0) + a.i(1)); });
+	m.fn("Scale", {{"x", "float"}, {"k?", "float"}}, "float", "x times k (k defaults to 2).", [](Args &a) { return Value::Float(a.f(0) * (a.has(1) ? a.f(1) : 2.0)); });
+	m.fn("Total", {{"xs", "list[num]"}}, "float", "Sum of a list of numbers.", [](Args &a) {
+		double s = 0;
+		for (const auto &e : static_cast<ListObject *>(a.v(0).ref.get())->elements)
+			s += e.type == ValueType::INT ? (double)e.asInt() : e.asFloat();
+		return Value::Float(s);
+	});
+	m.fn("Show", {{"x", "int | str"}}, "str", "Text of an int or a string.", [](Args &a) { return Value::String(a.v(0).type == ValueType::INT ? std::to_string(a.i(0)) : a.s(0)); });
+	m.fn("Live", {}, "int", "Number of buffers not yet released.", [](Args &) { return Value::Int(live); });
+	m.value("ANSWER", Value::Int(42), "int", "A constant.");
+
+	Class &B = m.cls("Buffer", "A block of samples owned by the library.");
+	B.resource([](void *p) { delete static_cast<Buf *>(p); --live; });
+	B.ctor({{"n", "int"}}, "A buffer of n zero samples.", [](Args &a) -> void * {
+		if (a.i(0) < 0) throw ValueError("KitTest.Buffer: n must not be negative", a.line, a.col);
+		++live;
+		return new Buf{std::vector<double>((size_t)a.i(0), 0.0)};
+	});
+	B.method("size", {}, "int", "Number of samples.", [](Args &a) { return Value::Int((long long)a.handle<Buf>()->data.size()); });
+	B.method("set", {{"i", "int"}, {"x", "float"}}, "None", "Write sample i.", [](Args &a) {
+		auto *b = a.handle<Buf>();
+		if (a.i(0) < 0 || (size_t)a.i(0) >= b->data.size()) throw IndexError("KitTest.Buffer.set: index " + std::to_string(a.i(0)) + " out of range", a.line, a.col);
+		b->data[(size_t)a.i(0)] = a.f(1);
+		return Value::None();
+	});
+	B.method("get", {{"i", "int"}}, "float", "Read sample i.", [](Args &a) {
+		auto *b = a.handle<Buf>();
+		if (a.i(0) < 0 || (size_t)a.i(0) >= b->data.size()) throw IndexError("KitTest.Buffer.get: index " + std::to_string(a.i(0)) + " out of range", a.line, a.col);
+		return Value::Float(b->data[(size_t)a.i(0)]);
+	});
+	Class *bp = &B;
+	B.method("mix", {{"other", "Buffer"}}, "float", "Sum of the first samples of both buffers.", [bp](Args &a) {
+		return Value::Float(a.handle<Buf>()->data.at(0) + a.handle<Buf>(0, *bp)->data.at(0));
+	});
+	m.fn("Ramp", {{"n", "int"}}, "Buffer", "A new buffer holding 0, 1, 2, ...", [bp](Args &a) {
+		auto *b = new Buf;
+		for (long long i = 0; i < a.i(0); i++) b->data.push_back((double)i);
+		++live;
+		return bp->make(b);
+	});
+	m.finish();
+}

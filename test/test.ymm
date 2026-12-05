@@ -1,0 +1,53 @@
+import KitTest
+import * from KitTest
+
+define function bad(f): {
+    try: {
+        f()
+        println("NO ERROR")
+    }
+    catch Error as e do: {
+        println(e.message)
+    }
+}
+
+define function scope(): {
+    let b = Buffer(3)
+    b.set(1, 2.5)
+    println(b.size(), b.get(1), Live())
+}
+
+define function onBuffers(b, r): {
+    try: { b.get(9) } catch Error as e do: { println(e.message) }
+    try: { b.mix(5) } catch Error as e do: { println(e.message) }
+    let m = b.get
+    try: { m(0) } catch Error as e do: { println(e.message) }
+    let c = $b
+    try: { println(c.size()) } catch Error as e do: { println(e.message) }
+    println(b.closed())
+    b.close()
+    b.close()
+    println(b.closed(), Live())
+    try: { b.size() } catch Error as e do: { println(e.message) }
+    try: { r.mix(b) } catch Error as e do: { println(e.message) }
+}
+
+define function main(): {
+    println(Add(2, 3), Scale(1.5), Scale(2, 4.0), Total([1, 2.5, 3]), Show(7), Show("s"), KitTest.ANSWER)
+    bad(define lambda function(): { return Add(1, "x") })
+    bad(define lambda function(): { return Add(1) })
+    bad(define lambda function(): { return Add(1, 2, 3) })
+    bad(define lambda function(): { return Total([1, "two"]) })
+    bad(define lambda function(): { return Show(1.5) })
+    bad(define lambda function(): { return Buffer(-1) })
+    bad(define lambda function(): { return Buffer("n") })
+    scope()
+    println("after scope", Live())
+    let r = Ramp(4)
+    let b = Buffer(2)
+    b.set(0, 10)
+    println(r.get(3), b.mix(r), typeof(r), Live())
+    onBuffers(b, r)
+    delete r
+    println("end", Live())
+}
