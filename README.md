@@ -39,6 +39,12 @@ program end). After that every method raises `ValueError: <Class> is closed`. A 
 closing either closes both. `a.handle<T>()` is the resource of `self`, `a.handle<T>(i, Class)` that of argument i.
 `Class::make(ptr)` builds an object inside the library, for a function that returns one.
 
+## Calling back into y--
+
+`Caller call = m.caller();` then `call(fn, {args...}, a.line, a.col)` runs a y-- function value and returns its
+result; an error it raises comes out as a C++ exception. Declare the parameter as `function`. The VM is not
+thread-safe: a library that uses other threads must bring the call back to the thread that runs the program.
+
 ## Description file
 
 `YMM_LIB_DESCRIBE=<folder> ymm prog.ymm`, where `prog.ymm` imports the library, writes `<folder>/<Module>.json`:

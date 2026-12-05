@@ -48,5 +48,18 @@ extern "C" void YlangLoadModule(std::shared_ptr<Env> env, const std::vector<std:
 		++live;
 		return bp->make(b);
 	});
+	Caller call = m.caller();
+	m.fn("Apply", {{"f", "function"}, {"x", "any"}, {"times?", "int"}}, "any", "f applied to x, times times (default 1).", [call](Args &a) {
+		Value v = a.v(1);
+		for (long long i = 0, n = a.has(2) ? a.i(2) : 1; i < n; i++)
+			v = call(a.v(0), {v}, a.line, a.col);
+		return v;
+	});
+	m.fn("Fold", {{"f", "function"}, {"xs", "list"}, {"start", "any"}}, "any", "f(f(start, xs[0]), xs[1]) ...", [call](Args &a) {
+		Value acc = a.v(2);
+		for (const auto &e : static_cast<ListObject *>(a.v(1).ref.get())->elements)
+			acc = call(a.v(0), {acc, e}, a.line, a.col);
+		return acc;
+	});
 	m.finish();
 }

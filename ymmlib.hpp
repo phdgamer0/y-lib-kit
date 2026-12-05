@@ -229,6 +229,32 @@ inline NativeFunc guarded(const std::string &full, const Decl &d, Impl impl, Cla
 	};
 }
 
+// Calls a y-- function value from library code, on the thread that runs the program. The VM is not thread-safe:
+// a library that works with other threads must bring the call back to the y-- thread before using this.
+// An error raised by the function comes out as a C++ exception (LangError) and may be caught or let through.
+class Caller {
+	std::shared_ptr<Env> env;
+	std::shared_ptr<Interpreter> interp; // method calls inside the function need one; a library has no host interpreter
+  public:
+	explicit Caller(std::shared_ptr<Env> e) : env(std::move(e)), interp(std::make_shared<Interpreter>()) { interp->env = env; }
+	Value operator()(const Value &fn, const std::vector<Value> &args, int line, int col) const {
+		Chunk chunk; // same shape the language uses for sort and reverse with a function
+		chunk.write(OpCode::OP_CALL, line, col);
+		chunk.write((uint8_t)args.size(), line, col);
+		chunk.write(OpCode::OP_RETURN, line, col);
+		VM vm;
+		vm.globals = env;
+		auto in = interp;
+		vm.methodResolver = [in](MethodCallExpr *m) { return in->Resolve_methods(m); };
+		vm.importResolver = [in](std::string lib, std::vector<std::string> sym, std::shared_ptr<Env> te) { in->resolveImport(lib, sym, te); };
+		for (const auto &a : args)
+			vm.stack.push_back(a);
+		vm.stack.push_back(fn);
+		vm.run(chunk);
+		return vm.stack.empty() ? Value::None() : vm.stack.back();
+	}
+};
+
 class Module;
 
 class Class {
@@ -345,6 +371,8 @@ class Module {
 		 : env(std::move(e)), symbols(sym), ns(std::make_shared<ClassObject>(name)), doc(d) {
 		ns->mro.push_back(ns.get());
 	}
+	// for libraries that take function arguments: call(fn, {args}, line, col)
+	Caller caller() const { return Caller(env); }
 	Module &fn(const std::string &n, std::vector<Param> params, const std::string &ret, const std::string &d, Impl impl) {
 		Decl decl{n, ret, d, params};
 		jsonFns.push_back(declJson(decl, ns->name));

@@ -32,7 +32,28 @@ define function onBuffers(b, r): {
     try: { r.mix(b) } catch Error as e do: { println(e.message) }
 }
 
+define function twice(x): { return x * 2 }
+define function add(a, b): { return a + b }
+define function boom(_x): { throw ValueError("from the callback") }
+define function shout(s): { return s.upper() }
+let counter = 0
+define function count(x): {
+    counter = counter + 1
+    return x
+}
+
+define function callbacks(): {
+    println(Apply(twice, 5), Apply(twice, 1, 10), Fold(add, [1, 2, 3, 4], 100), Apply(shout, "method call inside"))
+    println(Apply(define lambda function(x): { return x + 1 }, 41), Apply(KitTest.Scale, 4) === 8.0)
+    Apply(count, 0, 3)
+    println(counter)
+    try: { Apply(boom, 1) } catch ValueError as e do: { println("caught:", e.message) }
+    try: { Apply(5, 1) } catch Error as e do: { println(e.message) }
+    try: { Apply(add, 1) } catch Error as e do: { println(typeof(e.message)) }
+}
+
 define function main(): {
+    callbacks()
     println(Add(2, 3), Scale(1.5), Scale(2, 4.0), Total([1, 2.5, 3]), Show(7), Show("s"), KitTest.ANSWER)
     bad(define lambda function(): { return Add(1, "x") })
     bad(define lambda function(): { return Add(1) })
