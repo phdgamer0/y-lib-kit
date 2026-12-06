@@ -18,6 +18,7 @@ namespace ymmlib {
 struct Param {
 	std::string name; // a trailing '?' marks an optional parameter (only at the end of the list)
 	std::string type; // int float num str bool bigint any list[T] dict[K, V] set[T] tuple vector function ClassName, A | B
+	// a name starting with '*' (only the last parameter) takes any number of arguments of the type, none included
 };
 
 // a parsed type: alternatives of (kind, element type)
@@ -164,6 +165,25 @@ inline Value bytesValue(const std::string &s) {
 
 class Class;
 
+// flags given as one int, enum members, lists or tuples of them, or the rest of the arguments from index `from`
+// (a '*' parameter): all ORed together
+inline long long flagsOf(const Value &v, const std::string &what, int l, int c) {
+	if (v.type == ValueType::NONE)
+		return 0;
+	if (v.type == ValueType::INT)
+		return v.asInt();
+	if (v.type == ValueType::BOOL)
+		return v.asBool() ? 1 : 0;
+	if (v.type == ValueType::LIST || v.type == ValueType::TUPLE) {
+		const auto &e = v.type == ValueType::LIST ? (const std::vector<Value> &)static_cast<ListObject *>(v.ref.get())->elements : static_cast<TupleObject *>(v.ref.get())->elements;
+		long long f = 0;
+		for (const auto &x : e)
+			f |= flagsOf(x, what, l, c);
+		return f;
+	}
+	throw TypeError(what + ": flags are ints (enum members), or a list of them", l, c);
+}
+
 // the arguments of one call, already checked against the declaration
 struct Args {
 	const std::vector<Value> &all;
@@ -178,6 +198,12 @@ struct Args {
 	bool b(size_t n) const { return v(n).asBool(); }
 	std::string s(size_t n) const { return v(n).asString(); }
 	InstanceObject *self() const { return static_cast<InstanceObject *>(all[0].ref.get()); }
+	long long flags(size_t from, const std::string &what = "flags") const {
+		long long f = 0;
+		for (size_t i = from; i < size(); i++)
+			f |= flagsOf(v(i), what, line, col);
+		return f;
+	}
 	template <class T> T *handle() const;                 // the resource of self; raises if it was closed
 	template <class T> T *handle(size_t n, Class &c) const; // the resource of argument n, an object of class c
 };
@@ -208,6 +234,12 @@ inline std::string declJson(const Decl &d, const std::string &owner) {
 	std::string o = "{\"name\": " + jsonStr(d.name) + ", \"params\": [", row = "@" + owner + "." + d.name + "(";
 	for (size_t i = 0; i < d.params.size(); i++) {
 		const Param &p = d.params[i];
+		bool var = !p.name.empty() && p.name[0] == '*';
+		if (var) {
+			o += std::string(i ? ", " : "") + "{\"name\": " + jsonStr(p.name.substr(1)) + ", \"type\": " + jsonStr(p.type) + ", \"optional\": true, \"variadic\": true}";
+			row += std::string(i ? ", " : "") + "*" + p.type;
+			continue;
+		}
 		bool opt = !p.name.empty() && p.name.back() == '?';
 		o += std::string(i ? ", " : "") + "{\"name\": " + jsonStr(opt ? p.name.substr(0, p.name.size() - 1) : p.name) + ", \"type\": " + jsonStr(p.type) + ", \"optional\": " + (opt ? "true" : "false") + "}";
 		row += std::string(i ? ", " : "") + p.type + (opt ? "?" : "");
@@ -220,9 +252,10 @@ inline std::string declJson(const Decl &d, const std::string &owner) {
 inline NativeFunc guarded(const std::string &full, const Decl &d, Impl impl, Class *cls, bool method) {
 	std::vector<Type> types;
 	size_t required = 0;
+	bool variadic = !d.params.empty() && !d.params.back().name.empty() && d.params.back().name[0] == '*';
 	for (const auto &p : d.params) {
 		types.push_back(parseType(p.type));
-		if (p.name.empty() || p.name.back() != '?')
+		if ((p.name.empty() || p.name.back() != '?') && (p.name.empty() || p.name[0] != '*'))
 			required++;
 	}
 	std::vector<Param> params = d.params;
@@ -235,9 +268,13 @@ inline NativeFunc guarded(const std::string &full, const Decl &d, Impl impl, Cla
 			base = 2;
 		}
 		size_t n = a.size() - base;
-		if (n < required || n > params.size())
-			throw ArgumentError(full + " takes " + (required == params.size() ? std::to_string(required) : std::to_string(required) + " to " + std::to_string(params.size())) + " argument(s), got " + std::to_string(n), l, c);
-		for (size_t i = 0; i < n; i++) {
+		size_t fixed = variadic ? params.size() - 1 : params.size();
+		if (n < required || (!variadic && n > params.size()))
+			throw ArgumentError(full + " takes " + (variadic ? "at least " + std::to_string(required) : required == params.size() ? std::to_string(required) : std::to_string(required) + " to " + std::to_string(params.size())) + " argument(s), got " + std::to_string(n), l, c);
+		for (size_t i = fixed; variadic && i < n; i++)
+			if (!fits(a[base + i], types.back()))
+				throw TypeError(full + ": argument " + std::to_string(i + 1) + " (" + params.back().name.substr(1) + ") must be " + types.back().text + ", got " + typeOf(a[base + i]), l, c);
+		for (size_t i = 0; i < std::min(n, fixed); i++) {
 			bool opt = params[i].name.back() == '?';
 			if (opt && a[base + i].type == ValueType::NONE)
 				continue;

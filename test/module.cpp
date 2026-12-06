@@ -76,5 +76,7 @@ extern "C" void YlangLoadModule(std::shared_ptr<Env> env, const std::vector<std:
 		return v;
 	});
 	P.constant("LIMIT", Value::Int(99), "int", "A constant.");
+	m.enumeration("Opt", "Flags.", {{"A", 1}, {"B", 2}, {"C", 4}});
+	m.fn("Combine", {{"base", "int"}, {"*flags", "Opt | list | int"}}, "int", "base ORed with every flag given.", [](Args &a) { return Value::Int(a.i(0) | a.flags(1)); });
 	m.finish();
 }

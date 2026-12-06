@@ -5,7 +5,7 @@ The JSON is the source; the text and man page are made from it, so they cannot d
 import json, os, shutil, sys
 
 def sig(d, owner=""):
-    ps = ", ".join("%s%s: %s" % (p["name"], "?" if p["optional"] else "", p["type"]) for p in d["params"])
+    ps = ", ".join(("*%s: %s" % (p["name"], p["type"])) if p.get("variadic") else ("%s%s: %s" % (p["name"], "?" if p["optional"] else "", p["type"])) for p in d["params"])
     return "%s%s(%s) -> %s" % (owner, d["name"], ps, d["returns"])
 
 def entries(m):

@@ -74,4 +74,6 @@ define function main(): {
     println(KitTest.Shade.MID, KitTest.Shade.names(), KitTest.Shade.name(6), KitTest.Shade.count(), KitTest.ShadeName(KitTest.Shade.LIGHT))
     try: { KitTest.ShadeName(3) } catch Error as e do: { println(e.message) }
     println(KitTest.Pt.origin().x, KitTest.Pt.at(7).x, KitTest.Pt.LIMIT)
+    println(KitTest.Combine(8), KitTest.Combine(8, KitTest.Opt.A), KitTest.Combine(0, KitTest.Opt.A, KitTest.Opt.C), KitTest.Combine(0, [KitTest.Opt.B, KitTest.Opt.C]))
+    try: { KitTest.Combine(0, "x") } catch Error as e do: { println(e.message) }
 }

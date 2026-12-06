@@ -27,3 +27,5 @@ end 0
 5 ["DARK", "MID", "LIGHT"] LIGHT 3 light
 KitTest.ShadeName: argument 1 's' must be Shade, got int
 0 7 99
+8 9 5 6
+KitTest.Combine: argument 2 (flags) must be Opt | list | int, got str
