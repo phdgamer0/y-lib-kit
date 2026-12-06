@@ -88,6 +88,18 @@ inline const char *kindName(const Value &v) {
 	}
 }
 
+// enums made by libraries (Module::enumeration), by name: a parameter typed with an enum takes its members' values
+inline std::unordered_map<std::string, ClassObject *> &enumTypes() {
+	static auto *m = new std::unordered_map<std::string, ClassObject *>();
+	return *m;
+}
+inline bool enumHas(ClassObject *e, const Value &v) {
+	for (const auto &kv : e->staticFields)
+		if (kv.second.type == v.type && ((v.type == ValueType::INT && kv.second.asInt() == v.asInt()) || (v.type == ValueType::STRING && kv.second.asString() == v.asString())))
+			return true;
+	return false;
+}
+
 inline bool fits(const Value &v, const Type &t) {
 	for (const auto &a : t.alts) {
 		const std::string &b = a.base;
@@ -97,6 +109,14 @@ inline bool fits(const Value &v, const Type &t) {
 			return true;
 		if (b == "float" && (v.type == ValueType::FLOAT || v.type == ValueType::INT)) // an int is accepted where a float is asked, as in the language
 			return true;
+		if (v.type == ValueType::INT || v.type == ValueType::STRING) {
+			auto e = enumTypes().find(b);
+			if (e != enumTypes().end()) {
+				if (enumHas(e->second, v))
+					return true;
+				continue;
+			}
+		}
 		if (v.type == ValueType::INSTANCE) {
 			for (auto *k : static_cast<InstanceObject *>(v.ref.get())->klass->mro)
 				if (k->name == b)
@@ -295,9 +315,7 @@ class Class {
 
   public:
 	std::shared_ptr<ClassObject> klass;
-	Class(const std::string &mod, const std::string &name, const std::string &d) : module(mod), doc(d), klass(std::make_shared<ClassObject>(name)) {
-		klass->mro.push_back(klass.get());
-	}
+	Class(const std::string &mod, const std::string &name, const std::string &d) : module(mod), doc(d), klass(std::make_shared<ClassObject>(name)) {}
 	const std::string &name() const { return klass->name; }
 
 	// this class is a kind of parent: it has the parent's methods (its own win), passes where the parent is
@@ -342,6 +360,20 @@ class Class {
 		}, this, true)), AccessLevel::PUBLIC};
 		return *this;
 	}
+	// a function called on the class itself (Texture.from_image(img)): it gets only its arguments
+	Class &staticFn(const std::string &n, std::vector<Param> params, const std::string &ret, const std::string &d, Impl impl) {
+		Decl decl{n, ret, d, params};
+		jsonStatics.push_back(declJson(decl, module + "." + klass->name));
+		klass->staticFields[n] = Value::Native(guarded(module + "." + klass->name + "." + n, decl, impl, this, false));
+		return *this;
+	}
+	// a constant of the class (Color.RED, Vector2.ZERO)
+	Class &constant(const std::string &n, const Value &v, const std::string &type, const std::string &d) {
+		jsonConstants.push_back("{\"name\": " + jsonStr(n) + ", \"type\": " + jsonStr(type) + ", \"doc\": " + jsonStr(d) + "}");
+		klass->staticFields[n] = v;
+		return *this;
+	}
+	std::vector<std::string> jsonStatics, jsonConstants;
 	Class &method(const std::string &n, std::vector<Param> params, const std::string &ret, const std::string &d, Impl impl) {
 		Decl decl{n, ret, d, params};
 		jsonMethods.push_back(declJson(decl, module + "." + klass->name));
@@ -404,6 +436,35 @@ class Module {
 		bind(n, v);
 		return *this;
 	}
+	// a y-- enum (a class that inherits Enum): members in order, each with its value
+	Module &enumeration(const std::string &n, const std::string &d, const std::vector<std::pair<std::string, long long>> &members) {
+		auto e = std::make_shared<ClassObject>(n); // the constructor puts the class first in its own mro
+		Value base = env->exists("Enum") ? env->get("Enum") : Value::None();
+		if (base.type == ValueType::CLASS) {
+			for (auto *k : static_cast<ClassObject *>(base.ref.get())->mro)
+				e->mro.push_back(k);
+			e->parents.push_back(base);
+		}
+		std::string mj;
+		for (const auto &m : members) {
+			if (e->staticFields.count(m.first))
+				continue;
+			e->staticFields[m.first] = Value::Int(m.second);
+			e->staticOrder.push_back(m.first);
+			mj += std::string(mj.empty() ? "" : ", ") + "[" + jsonStr(m.first) + ", " + std::to_string(m.second) + "]";
+		}
+		g_classEpoch++;
+		enumTypes()[n] = e.get();
+		enums.push_back(e);
+		jsonEnums.push_back("{\"name\": " + jsonStr(n) + ", \"doc\": " + jsonStr(d) + ", \"members\": [" + mj + "]}");
+		Value v;
+		v.type = ValueType::CLASS;
+		v.ref = e;
+		bind(n, v);
+		return *this;
+	}
+	std::vector<std::shared_ptr<ClassObject>> enums;
+	std::vector<std::string> jsonEnums;
 	Class &cls(const std::string &n, const std::string &d) {
 		// leaked on purpose: the VM may call a destructor after the library's static objects are gone
 		classList.push_back(new Class(ns->name, n, d));
@@ -420,7 +481,12 @@ class Module {
 			std::string mj;
 			for (size_t i = 0; i < c->jsonMethods.size(); i++)
 				mj += (i ? ",\n      " : "") + c->jsonMethods[i];
-			cj += std::string(cj.empty() ? "" : ",\n    ") + "{\"name\": " + jsonStr(c->name()) + ", \"doc\": " + jsonStr(c->doc) + ", \"parent\": " + (c->parentName.empty() ? std::string("null") : jsonStr(c->parentName)) + ", \"resource\": " + (c->store->release ? "true" : "false") + ", \"constructor\": " + c->ctorJson + ", \"methods\": [\n      " + mj + "]}";
+			std::string sj, kj;
+			for (size_t i = 0; i < c->jsonStatics.size(); i++)
+				sj += (i ? ",\n      " : "") + c->jsonStatics[i];
+			for (size_t i = 0; i < c->jsonConstants.size(); i++)
+				kj += (i ? ",\n      " : "") + c->jsonConstants[i];
+			cj += std::string(cj.empty() ? "" : ",\n    ") + "{\"name\": " + jsonStr(c->name()) + ", \"doc\": " + jsonStr(c->doc) + ", \"parent\": " + (c->parentName.empty() ? std::string("null") : jsonStr(c->parentName)) + ", \"resource\": " + (c->store->release ? "true" : "false") + ", \"constructor\": " + c->ctorJson + ", \"methods\": [\n      " + mj + "], \"statics\": [\n      " + sj + "], \"constants\": [\n      " + kj + "]}";
 		}
 		Value m;
 		m.type = ValueType::CLASS;
@@ -435,8 +501,8 @@ class Module {
 						o += (i ? ",\n    " : "") + v[i];
 					return o;
 				};
-				fprintf(f, "{\"module\": %s, \"doc\": %s,\n  \"functions\": [\n    %s],\n  \"values\": [\n    %s],\n  \"classes\": [\n    %s]}\n",
-					jsonStr(ns->name).c_str(), jsonStr(doc).c_str(), join(jsonFns).c_str(), join(jsonValues).c_str(), cj.c_str());
+				fprintf(f, "{\"module\": %s, \"doc\": %s,\n  \"functions\": [\n    %s],\n  \"values\": [\n    %s],\n  \"enums\": [\n    %s],\n  \"classes\": [\n    %s]}\n",
+					jsonStr(ns->name).c_str(), jsonStr(doc).c_str(), join(jsonFns).c_str(), join(jsonValues).c_str(), join(jsonEnums).c_str(), cj.c_str());
 				fclose(f);
 			}
 		}

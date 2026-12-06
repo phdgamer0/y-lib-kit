@@ -24,3 +24,6 @@ true 1
 Buffer is closed
 Buffer is closed
 end 0
+5 ["DARK", "MID", "LIGHT"] LIGHT 3 light
+KitTest.ShadeName: argument 1 's' must be Shade, got int
+0 7 99

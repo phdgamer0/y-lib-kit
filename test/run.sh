@@ -14,7 +14,7 @@ fail=0
 diff "$here/test.expected" vm.out || { echo "FAIL vm"; fail=1; }
 cmp -s vm.out ymc.out || { echo "FAIL ymc differs"; fail=1; }
 cmp -s vm.out native.out || { echo "FAIL native differs"; diff vm.out native.out | head; fail=1; }
-python3 -c "import json,sys; d=json.load(open('KitTest.json')); assert len(d['functions'])==8 and d['classes'][0]['resource'] and d['functions'][0]['sig']=='@KitTest.Add(int, int) -> int', d" || { echo "FAIL description"; fail=1; }
+python3 -c "import json,sys; d=json.load(open('KitTest.json')); assert len(d['functions'])==9 and d['enums'][0]['name']=='Shade' and len(d['classes'][-1]['statics'])==2 and d['classes'][0]['resource'] and d['functions'][0]['sig']=='@KitTest.Add(int, int) -> int', d" || { echo "FAIL description"; fail=1; }
 [ -n "${KEEP:-}" ] && cp vm.out KitTest.json "$KEEP"/
 [ $fail = 0 ] && echo "kit test: pass (vm, ymc, native, description)"
 exit $fail

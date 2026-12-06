@@ -71,4 +71,7 @@ define function main(): {
     onBuffers(b, r)
     delete r
     println("end", Live())
+    println(KitTest.Shade.MID, KitTest.Shade.names(), KitTest.Shade.name(6), KitTest.Shade.count(), KitTest.ShadeName(KitTest.Shade.LIGHT))
+    try: { KitTest.ShadeName(3) } catch Error as e do: { println(e.message) }
+    println(KitTest.Pt.origin().x, KitTest.Pt.at(7).x, KitTest.Pt.LIMIT)
 }

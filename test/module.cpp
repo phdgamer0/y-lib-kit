@@ -61,5 +61,20 @@ extern "C" void YlangLoadModule(std::shared_ptr<Env> env, const std::vector<std:
 			acc = call(a.v(0), {acc, e}, a.line, a.col);
 		return acc;
 	});
+	// enums, static functions, class constants
+	m.enumeration("Shade", "Test enum.", {{"DARK", 0}, {"MID", 5}, {"LIGHT", 6}});
+	m.fn("ShadeName", {{"s", "Shade"}}, "str", "The name of a shade.", [](Args &a) { return Value::String(a.i(0) == 0 ? "dark" : a.i(0) == 5 ? "mid" : "light"); });
+	Class &P = m.cls("Pt", "A point made by a static function.");
+	P.staticFn("origin", {}, "Pt", "The origin.", [&P](Args &) {
+		Value v = P.make(nullptr);
+		static_cast<InstanceObject *>(v.ref.get())->fields["x"] = Value::Int(0);
+		return v;
+	});
+	P.staticFn("at", {{"x", "int"}}, "Pt", "A point at x.", [&P](Args &a) {
+		Value v = P.make(nullptr);
+		static_cast<InstanceObject *>(v.ref.get())->fields["x"] = Value::Int(a.i(0));
+		return v;
+	});
+	P.constant("LIMIT", Value::Int(99), "int", "A constant.");
 	m.finish();
 }
