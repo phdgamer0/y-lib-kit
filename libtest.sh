@@ -15,7 +15,9 @@ cp "$b"/liby-*.so "$w"/; cp -r "$lib"/tests/. "$w"/
 # tests/LIBS names other libraries the tests import (one sibling folder per line); they must be built already
 [ -f "$lib/tests/LIBS" ] && while read -r dep; do cp "$lib/../$dep"/build/liby-*.so "$w"/ || { echo "FAIL: build $dep first"; exit 1; }; done < "$lib/tests/LIBS"
 cd "$w"
-clean() { grep -a -v "Program finished"; }
+# program output only: compile diagnostics (printed before a run, ending in "warning: x.ymm (N warnings)") and the
+# finish line are dropped, as the language's own transpile tests do; the lint changes without the program changing
+clean() { grep -a -v "Program finished" | awk '{ buf = buf $0 "\n" } /^warning: .*\([0-9]+ warnings?\)$/ { buf = "" } END { printf "%s", buf }'; }
 fail=0; n=0
 for t in *.ymm; do
 	n=$((n + 1)); x=${t%.ymm}
