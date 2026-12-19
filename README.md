@@ -24,7 +24,8 @@ extern "C" void YlangLoadModule(std::shared_ptr<Env> env, const std::vector<std:
 
 ## Types
 
-The strict-mode type syntax: `int`, `float` (an int is accepted), `num`, `str`, `bool`, `bigint`, `any`, `list`,
+The strict-mode type syntax: `int`, `float` (an int is accepted), `num`, `str`, `bool`, `bigint`, `any`, `json` (None, bool, int, bigint,
+float, str, a list of json, a dict of str to json; a parameter of this type is checked deeply), `list`,
 `list[T]` (every element is checked), `set[T]`, `dict`, `tuple`, `vector`, `function`, a class name, and
 `A | B`. A parameter name ending in `?` is optional; ask with `a.has(i)`.
 
