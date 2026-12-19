@@ -45,12 +45,26 @@ closing either closes both. `a.handle<T>()` is the resource of `self`, `a.handle
 result; an error it raises comes out as a C++ exception. Declare the parameter as `function`. The VM is not
 thread-safe: a library that uses other threads must bring the call back to the thread that runs the program.
 
-## Description file
+## Description file and manifest
 
-`YMM_LIB_DESCRIBE=<folder> ymm prog.ymm`, where `prog.ymm` imports the library, writes `<folder>/<Module>.json`:
-every function, value, class, constructor and method with parameter names, types, optional flags, result type,
-doc line, and `sig`, a row in the notation of the strict checker's tables (`@Audio.Clamp(float, float, float?) -> float`).
-The language server reads this file; no man page is parsed.
+`YMM_LIB_DESCRIBE=<folder> ymm prog.ymm`, where `prog.ymm` imports the library, writes two files into the folder:
+
+- `<Module>.json`: every function, value, enum, class, constructor and method with parameter names, types, optional flags,
+  result type, doc line, `static`, and `sig`, a row in the notation of the strict checker's tables
+  (`@Audio.Clamp(float, float, float?) -> float`).
+- `ylib.json`: the library manifest, the same data plus `name`, `version`, `kind` (`"cpp"`), `entry` (`liby-audio.so`),
+  `abi` (`YLANG_ABI_VERSION` of the headers it was built with) and `dependencies` (`{"Other": ">=0.1.0"}`).
+  `yenv submit` and `yenv install` read it. Set the version with `-DYLIB_VERSION="0.1.0"` at build time or
+  `m.version("0.1.0")`; name needed libraries with `m.depends("Other", ">=0.1.0")`.
+
+Extra description for what a row cannot say:
+
+- `cls.property("size", "int", "doc", readonly)`: a field the constructor sets on `a.self()`; listed under the class as `properties`.
+- a parameter named `"@out"`: a reference out-parameter (`f(@x)`); the function assigns through it. Listed with `"ref": true`;
+  the guard does not type-check it.
+- every static function carries `"static": true`.
+
+The language server reads these files; no man page is parsed.
 
 ## Test
 

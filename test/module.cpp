@@ -17,6 +17,8 @@ extern "C" void YlangLoadModule(std::shared_ptr<Env> env, const std::vector<std:
 	});
 	m.fn("Show", {{"x", "int | str"}}, "str", "Text of an int or a string.", [](Args &a) { return Value::String(a.v(0).type == ValueType::INT ? std::to_string(a.i(0)) : a.s(0)); });
 	m.fn("Live", {}, "int", "Number of buffers not yet released.", [](Args &) { return Value::Int(live); });
+	m.version("0.2.0").depends("Other", ">=0.1.0");
+	m.fn("Split", {{"x", "float"}, {"@whole", "int"}}, "float", "Fraction of x; the whole part goes to the reference parameter (description only here).", [](Args &a) { return Value::Float(a.f(0)); });
 	m.value("ANSWER", Value::Int(42), "int", "A constant.");
 
 	Class &B = m.cls("Buffer", "A block of samples owned by the library.");
@@ -26,6 +28,7 @@ extern "C" void YlangLoadModule(std::shared_ptr<Env> env, const std::vector<std:
 		++live;
 		return new Buf{std::vector<double>((size_t)a.i(0), 0.0)};
 	});
+	B.property("capacity", "int", "Samples the buffer was made with.", true);
 	B.method("size", {}, "int", "Number of samples.", [](Args &a) { return Value::Int((long long)a.handle<Buf>()->data.size()); });
 	B.method("set", {{"i", "int"}, {"x", "float"}}, "None", "Write sample i.", [](Args &a) {
 		auto *b = a.handle<Buf>();
