@@ -93,6 +93,7 @@ inline const char *kindName(const Value &v) {
 	case ValueType::BOOL: return "bool";
 	case ValueType::LIST: return "list";
 	case ValueType::VECTOR: return "vector";
+	case ValueType::BYTES: return "bytes";
 	case ValueType::DICT: return "dict";
 	case ValueType::BIGINT: return "bigint";
 	case ValueType::TUPLE: return "tuple";
@@ -188,6 +189,10 @@ inline std::string typeOf(const Value &v) {
 // bytes travel as list[int] (0..255): y-- has no byte string, and a str may not hold every byte value
 inline std::string bytesOf(const Value &v, const std::string &what, int l, int c) {
 	std::string out;
+	if (v.type == ValueType::BYTES) { // the built-in bytes: one copy
+		const auto &d = static_cast<BytesObject *>(v.ref.get())->data;
+		return std::string(d.begin(), d.end());
+	}
 	for (const auto &e : static_cast<ListObject *>(v.ref.get())->elements) {
 		if (e.type != ValueType::INT || e.asInt() < 0 || e.asInt() > 255)
 			throw ValueError(what + ": every element must be an int from 0 to 255", l, c);
@@ -195,6 +200,8 @@ inline std::string bytesOf(const Value &v, const std::string &what, int l, int c
 	}
 	return out;
 }
+// the built-in `bytes` value (library results of type bytes)
+inline Value bytesBuilt(const std::string &s) { return Value::Bytes(std::vector<uint8_t>(s.begin(), s.end())); }
 inline Value bytesValue(const std::string &s) {
 	std::vector<Value> v;
 	v.reserve(s.size());
