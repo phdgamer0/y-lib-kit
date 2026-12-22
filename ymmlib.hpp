@@ -343,6 +343,13 @@ class Caller {
 	std::shared_ptr<Interpreter> interp; // method calls inside the function need one; a library has no host interpreter
   public:
 	explicit Caller(std::shared_ptr<Env> e) : env(std::move(e)), interp(std::make_shared<Interpreter>()) { interp->env = env; }
+	// the namespace of a module (a built-in one, or an installed library that wins over it) bound by the caller's interpreter: `call.module("Json")`, then its static
+	// functions are in the class's staticFields. Raises ImportError when there is none.
+	Value module(const std::string &name) const {
+		auto scratch = std::make_shared<Env>();
+		interp->resolveImport(name, {}, scratch);
+		return scratch->get(name);
+	}
 	Value operator()(const Value &fn, const std::vector<Value> &args, int line, int col) const {
 		Chunk chunk; // same shape the language uses for sort and reverse with a function
 		chunk.write(OpCode::OP_CALL, line, col);
