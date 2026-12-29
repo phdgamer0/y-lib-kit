@@ -74,7 +74,7 @@ native executable (`ymm -t`), and checks the description file.
 
 ## Limits
 
-- Strict mode (`#mode=strict`) refuses an external library today (`S0027 no-signature`). The checker has to learn
-  to read the description file; until then a strict file cannot import a kit library.
+- Strict mode (`#mode=strict`) reads the types of a library from `ylib.json` or `<Module>.json` next to it (`yenv install`
+  puts them there). Without one of them a call is refused (`S0027 no-signature`).
 - A method taken as a value (`let f = o.m`) loses its object in the VM; the kit reports it instead of crashing.
 - `dict[K, V]`, `tuple` and `function` types are checked by kind only, not by their inner types.
