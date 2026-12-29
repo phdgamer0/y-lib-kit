@@ -26,7 +26,8 @@ for t in *.ymm; do
 	diff "$x.expected" "$x.vm" > "$x.diff" 2>&1 || { echo "FAIL $x (vm)"; head -8 "$x.diff"; fail=1; continue; }
 	timeout 60 "$Y" -c "$t" > /dev/null 2>&1; timeout 60 "$Y" "$x.ymc" 2>&1 | clean > "$x.b"
 	cmp -s "$x.vm" "$x.b" || { echo "FAIL $x (ymc)"; diff "$x.vm" "$x.b" | head -6; fail=1; }
-	timeout 300 "$Y" -t "$t" > /dev/null 2>&1; timeout 60 ./"$x" 2>&1 | clean > "$x.n"
+	timeout 900 "$Y" -t "$t" > "$x.build" 2>&1 || { rc=$?; echo "FAIL $x (native build, rc=$rc$([ $rc = 124 ] && echo ': over 900 s'))"; tail -3 "$x.build"; fail=1; continue; }
+	timeout 60 ./"$x" 2>&1 | clean > "$x.n"
 	cmp -s "$x.vm" "$x.n" || { echo "FAIL $x (native)"; diff "$x.vm" "$x.n" | head -6; fail=1; }
 done
 # only the modules this folder builds: a test may import other libraries, which describe themselves too

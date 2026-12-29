@@ -72,6 +72,14 @@ The language server reads these files; no man page is parsed.
 `test/run.sh /path/to/y---lang` builds `test/module.cpp` and runs `test/test.ymm` on the VM, from `.ymc` and as a
 native executable (`ymm -t`), and checks the description file.
 
+A library is tested with `libtest.sh <library folder> <y---lang folder>`: it builds the library, runs every `tests/*.ymm` on the VM, from `.ymc` and
+natively against its `.expected` file, and writes `docs/`. `NEW=1` writes the missing `.expected` files. Notes:
+
+- Only the files directly in `tests/` run; a program for the VM alone goes into a folder (`tests/vmonly/`) and is run by hand.
+- `tests/LIBS` names other libraries a test imports, one sibling folder per line; they must be built already, with the same ABI.
+- A strict test reads the types from the description that an earlier test wrote, so one test that is not strict must come before it in the alphabet
+  (`doc.ymm` before `strict.ymm`).
+
 ## Limits
 
 - Strict mode (`#mode=strict`) reads the types of a library from `ylib.json` or `<Module>.json` next to it (`yenv install`
