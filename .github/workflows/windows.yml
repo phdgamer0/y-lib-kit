@@ -1,0 +1,114 @@
+name: Libraries on Windows
+# Builds ymm with Visual Studio, then every library against it, and runs the tests of the library on the VM, from bytecode and as native programs. Started by hand:
+#   gh workflow run windows.yml -R phdgamer0/y-lib-kit -f ymm=feature-transpiler -f branch=dev -f libs="json toml"
+on:
+  workflow_dispatch:
+    inputs:
+      ymm:
+        description: branch or commit of y---lang
+        default: feature-transpiler
+      branch:
+        description: branch of the libraries (main for a library that does not have it)
+        default: main
+      libs:
+        description: the libraries, with spaces between them
+        default: json qrgen toml audio zlib sqlite curl crypto httplib tui raylib sdl3 opennn treesitter protobuf
+      systems:
+        description: windows-latest has the newest Visual Studio, windows-2022 the one before
+        default: windows-latest windows-2022
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      libs: ${{ steps.plan.outputs.libs }}
+      systems: ${{ steps.plan.outputs.systems }}
+      ymm: ${{ steps.plan.outputs.ymm }}
+    steps:
+      - id: plan
+        env:
+          LIBS: ${{ inputs.libs }}
+          SYSTEMS: ${{ inputs.systems }}
+          YMM: ${{ inputs.ymm }}
+        run: |
+          words() { printf '%s\n' $1 | jq -R . | jq -sc .; }
+          commit=$(git ls-remote https://github.com/phdgamer0/y---lang "$YMM" | head -1 | cut -f1)
+          { echo "libs=$(words "$LIBS")"; echo "systems=$(words "$SYSTEMS")"; echo "ymm=${commit:-$YMM}"; } | tee -a "$GITHUB_OUTPUT"
+
+  ymm:
+    name: ymm on ${{ matrix.os }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJson(needs.plan.outputs.systems) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      YMM: ${{ needs.plan.outputs.ymm }}
+    steps:
+      - id: image # the build folder knows the path of the compiler, which moves when the image of the runner is renewed
+        run: echo "key=ymm-$ImageOS-$ImageVersion-$YMM" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: cache
+        with: { path: ymm, key: "${{ steps.image.outputs.key }}", lookup-only: true }
+      - uses: actions/checkout@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with: { repository: phdgamer0/y---lang, ref: "${{ env.YMM }}", path: ymm }
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: steps.cache.outputs.cache-hit != 'true'
+      - uses: mozilla-actions/sccache-action@v0.0.9
+        if: steps.cache.outputs.cache-hit != 'true'
+      - name: Build ymm
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          SCCACHE_GHA_ENABLED: "true"
+        run: |
+          cmake -S ymm -B ymm/b -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DYLANG_LTO=OFF
+          cmake --build ymm/b --target ymm --parallel 4
+
+  library:
+    name: ${{ matrix.lib }} on ${{ matrix.os }}
+    needs: [ plan, ymm ]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJson(needs.plan.outputs.systems) }}
+        lib: ${{ fromJson(needs.plan.outputs.libs) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      YMM: ${{ needs.plan.outputs.ymm }}
+    steps:
+      - id: image
+        run: echo "key=ymm-$ImageOS-$ImageVersion-$YMM" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with: { path: ymm, key: "${{ steps.image.outputs.key }}", fail-on-cache-miss: true } # a miss: the image was renewed between the two jobs, start again
+      - uses: actions/checkout@v4
+        with: { path: y-lib-kit }
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - name: Build and test
+        env:
+          LIB: ${{ matrix.lib }}
+          BRANCH: ${{ inputs.branch }}
+          SCCACHE_GHA_ENABLED: "true"
+          CMAKE_C_COMPILER_LAUNCHER: sccache
+          CMAKE_CXX_COMPILER_LAUNCHER: sccache
+        run: |
+          get() {
+            url=https://github.com/phdgamer0/y-lib-$1; [ "$1" != crypto ] || url=https://github.com/phdgamer0/y-lib-cryppto # its name on GitHub
+            git clone -q --depth 1 --branch "$BRANCH" "$url" "y-lib-$1" 2> /dev/null || git clone -q --depth 1 "$url" "y-lib-$1"
+            echo "$1: $(git -C "y-lib-$1" log -1 --format='%h %s')"
+          }
+          get "$LIB"
+          if [ -f "y-lib-$LIB/tests/LIBS" ]; then # other libraries that its tests import
+            for dep in $(tr -d '\r' < "y-lib-$LIB/tests/LIBS"); do get "${dep#y-lib-}"; BUILD_ONLY=1 bash y-lib-kit/libtest.sh "$dep" ymm; done
+          fi
+          bash y-lib-kit/libtest.sh "y-lib-$LIB" ymm
