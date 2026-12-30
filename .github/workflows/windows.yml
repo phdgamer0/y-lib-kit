@@ -13,6 +13,9 @@ on:
       libs:
         description: the libraries, with spaces between them
         default: json qrgen toml audio zlib sqlite curl crypto httplib tui raylib sdl3 opennn treesitter protobuf
+      after:
+        description: a bash command to run in the folder of the library after its tests (to look at a failure); the library and its tests are in build/ and tests/
+        default: ""
       systems:
         description: windows-latest has the newest Visual Studio, windows-2022 the one before
         default: windows-latest windows-2022
@@ -79,7 +82,7 @@ jobs:
         os: ${{ fromJson(needs.plan.outputs.systems) }}
         lib: ${{ fromJson(needs.plan.outputs.libs) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
@@ -94,10 +97,11 @@ jobs:
         with: { path: y-lib-kit }
       - uses: ilammy/msvc-dev-cmd@v1
       - uses: mozilla-actions/sccache-action@v0.0.9
-      - name: Build and test
+      - name: Build and test # not LIB: that is the library path of Visual Studio
         env:
-          LIB: ${{ matrix.lib }}
+          LIBNAME: ${{ matrix.lib }}
           BRANCH: ${{ inputs.branch }}
+          AFTER: ${{ inputs.after }}
           SCCACHE_GHA_ENABLED: "true"
           CMAKE_C_COMPILER_LAUNCHER: sccache
           CMAKE_CXX_COMPILER_LAUNCHER: sccache
@@ -107,8 +111,10 @@ jobs:
             git clone -q --depth 1 --branch "$BRANCH" "$url" "y-lib-$1" 2> /dev/null || git clone -q --depth 1 "$url" "y-lib-$1"
             echo "$1: $(git -C "y-lib-$1" log -1 --format='%h %s')"
           }
-          get "$LIB"
-          if [ -f "y-lib-$LIB/tests/LIBS" ]; then # other libraries that its tests import
-            for dep in $(tr -d '\r' < "y-lib-$LIB/tests/LIBS"); do get "${dep#y-lib-}"; BUILD_ONLY=1 bash y-lib-kit/libtest.sh "$dep" ymm; done
+          get "$LIBNAME"
+          if [ -f "y-lib-$LIBNAME/tests/LIBS" ]; then # other libraries that its tests import
+            for dep in $(tr -d '\r' < "y-lib-$LIBNAME/tests/LIBS"); do get "${dep#y-lib-}"; BUILD_ONLY=1 bash y-lib-kit/libtest.sh "$dep" ymm; done
           fi
-          bash y-lib-kit/libtest.sh "y-lib-$LIB" ymm
+          rc=0; bash y-lib-kit/libtest.sh "y-lib-$LIBNAME" ymm || rc=$?
+          [ -z "$AFTER" ] || (cd "y-lib-$LIBNAME" && eval "$AFTER")
+          exit $rc

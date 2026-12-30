@@ -5,9 +5,9 @@
 #        BUILD_ONLY=1 stops after the build. On Windows: from git's bash, in a terminal where cl (Visual Studio) and ninja are found
 set -u
 kit=$(cd "$(dirname "$0")" && pwd); lib=$(cd "${1:?library folder}" && pwd); R=$(cd "${2:?y---lang folder}" && pwd)
-out='liby-*.so'; opt=(); lines=cat
+out='liby-*.so'; opt=(); lines=cat; ign=
 case $(uname -s) in MINGW* | MSYS*)
-	kit=$(cygpath -m "$kit"); lib=$(cygpath -m "$lib"); R=$(cygpath -m "$R"); out='y-*.dll'; lines="tr -d \r"
+	kit=$(cygpath -m "$kit"); lib=$(cygpath -m "$lib"); R=$(cygpath -m "$R"); out='y-*.dll'; lines='sed s/\r$//'; ign=1
 	# the options that yenv gives a library on Windows (Yenv/src/cli.cpp)
 	opt=(-GNinja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DCMAKE_CXX_FLAGS_INIT=/DYLANG_LIBRARY /DNOMINMAX /DWIN32_LEAN_AND_MEAN /utf-8 /bigobj /Zc:__cplusplus") ;;
 esac
@@ -26,16 +26,21 @@ cp "$b"/$out "$w"/; cp -r "$lib"/tests/. "$w"/
 cd "$w"
 # program output only: compile diagnostics (printed before a run, ending in "warning: x.ymm (N warnings)") and the
 # finish line are dropped, as the language's own transpile tests do; the lint changes without the program changing
-clean() { $lines | grep -a -v "Program finished" | awk '{ buf = buf $0 "\n" } /^warning: .*\([0-9]+ warnings?\)$/ { buf = "" } END { printf "%s", buf }'; }
+# tests/NAME.ignore, on Windows only: grep -E patterns of lines that a library prints by itself and that change between systems; they are left out of the program output and of the .expected file (which keeps them for Linux and macOS)
+drop() { if [ -n "$ign" ] && [ -f "$x.ignore" ]; then grep -a -v -E -f "$x.ignore"; else cat; fi; }
+clean() { $lines | grep -a -v "Program finished" | drop | awk '{ buf = buf $0 "\n" } /^warning: .*\([0-9]+ warnings?\)$/ { buf = "" } END { printf "%s", buf }'; }
 fail=0; n=0
 for t in *.ymm; do
 	n=$((n + 1)); x=${t%.ymm}
 	YMM_LIB_DESCRIBE=$w timeout 60 "$Y" "$t" 2>&1 | clean > "$x.vm"
 	[ -f "$x.expected" ] || { [ -n "${NEW:-}" ] && cp "$x.vm" "$lib/tests/$x.expected" && cp "$x.vm" "$x.expected" && echo "new: $x.expected"; }
-	diff --strip-trailing-cr "$x.expected" "$x.vm" > "$x.diff" 2>&1 || { echo "FAIL $x (vm)"; head -8 "$x.diff"; fail=1; continue; }
+	# a test that cannot run on this machine (no display, GPU or sound device) prints "SKIP reason" and returns: the lines before it must still match
+	k=$(grep -a -n '^SKIP ' "$x.vm" | head -1 | cut -d: -f1); cmpn=999999999
+	[ -z "$k" ] || { cmpn=$((k - 1)); skipped="${skipped:-} $x"; echo "skip $x after $cmpn line(s): $(sed -n "${k}p" "$x.vm")"; }
+	diff -a --strip-trailing-cr <(drop < "$x.expected" | head -n $cmpn) <(head -n $cmpn "$x.vm") > "$x.diff" 2>&1 || { echo "FAIL $x (vm)"; head -8 "$x.diff"; fail=1; continue; }
 	timeout 60 "$Y" -c "$t" > /dev/null 2>&1; timeout 60 "$Y" "$x.ymc" 2>&1 | clean > "$x.b"
 	cmp -s "$x.vm" "$x.b" || { echo "FAIL $x (ymc)"; diff "$x.vm" "$x.b" | head -6; fail=1; }
-	timeout 900 "$Y" -t "$t" > "$x.build" 2>&1 || { rc=$?; echo "FAIL $x (native build, rc=$rc$([ $rc = 124 ] && echo ': over 900 s'))"; tail -3 "$x.build"; fail=1; continue; }
+	timeout 900 "$Y" -t "$t" > "$x.build" 2>&1 || { rc=$?; grep -q "VM-only on this platform" "$x.build" && { echo "skip native $x: the language builds no tasks natively here"; nonative="${nonative:-} $x"; continue; }; echo "FAIL $x (native build, rc=$rc$([ $rc = 124 ] && echo ': over 900 s'))"; tail -3 "$x.build"; fail=1; continue; }
 	timeout 60 ./"$x" 2>&1 | clean > "$x.n"
 	cmp -s "$x.vm" "$x.n" || { echo "FAIL $x (native)"; diff "$x.vm" "$x.n" | head -6; fail=1; }
 done
@@ -43,5 +48,5 @@ done
 [ "$out" = 'liby-*.so' ] && for j in $(grep -l "\"module\":" *.json 2>/dev/null); do
 	mod=$(basename "$j" .json | tr A-Z a-z); [ -f "$b/liby-$mod.so" ] && python3 "$kit/gen_docs.py" "$j" "$lib/docs"
 done
-[ $fail = 0 ] && echo "$(basename "$lib"): $n test program(s) pass on vm, ymc, native"
+[ $fail = 0 ] && echo "$(basename "$lib"): $n test program(s) pass on vm, ymc, native${skipped:+ (skipped after their first lines:$skipped)}${nonative:+ (no native build, VM-only here:$nonative)}"
 exit $fail

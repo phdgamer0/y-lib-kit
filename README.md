@@ -79,6 +79,28 @@ natively against its `.expected` file, and writes `docs/`. `NEW=1` writes the mi
 - `tests/LIBS` names other libraries a test imports, one sibling folder per line; they must be built already, with the same ABI.
 - A strict test reads the types from the description that an earlier test wrote, so one test that is not strict must come before it in the alphabet
   (`doc.ymm` before `strict.ymm`).
+- `tests/NAME.ignore` holds `grep -E` patterns for lines that a library prints by itself and that differ between systems (a random number of the C++
+  library). On Windows those lines are left out of the output and of `NAME.expected`. On Linux and macOS the file is not used and `NAME.expected` is compared whole.
+- A test that cannot run on a machine (no display, GPU or sound device) prints `SKIP reason` and returns. The lines before it must still match, and the
+  last line of the script names the test. A native build that the language refuses as VM-only on this platform (tasks with Visual Studio) is reported the same way.
+
+## Windows
+
+A library builds with Visual Studio (`cl`) into `y-<name>.dll`. A DLL must know every symbol at link time, so it is linked against nothing of ymm:
+`ymm.exe`, and a program made by `ymm -t`, export `ylang_host()`, a table of the functions and shared variables that a library uses (`include/ylang/library_host.hpp`).
+`ymmlib.hpp` defines `YLANG_LIBRARY` before it includes the headers of ymm; with `cl` that switches the table on. A library that does not use `ymmlib.hpp`
+defines `YLANG_LIBRARY` itself, before the first header of ymm (`/DYLANG_LIBRARY`). Linux and macOS are not affected.
+
+Build options, as yenv gives them: `-GNinja`, `cl` for C and C++, `/DNOMINMAX /DWIN32_LEAN_AND_MEAN /utf-8 /bigobj /Zc:__cplusplus` for C++.
+
+Test: `libtest.sh` also runs from git's bash in a shell where `cl` and `ninja` are found. The workflow `.github/workflows/windows.yml` builds ymm once
+per commit and then each library on `windows-latest` and `windows-2022`:
+
+    gh workflow run windows.yml -R phdgamer0/y-lib-kit -f ymm=<branch or commit of y---lang> -f branch=<branch of the libraries> -f libs="json toml"
+
+What differs from Linux: no `S_ISDIR`, `arpa/inet.h`, `timegm` or `libm` (use `S_IFMT`, winsock2, `_mkgmtime`, nothing); an open file cannot be removed
+or renamed, so a test closes a file before it deletes it; a library that needs a system package (zlib, SQLite, curl) downloads the source with `FetchContent`
+and links it statically when `find_package` finds nothing.
 
 ## Limits
 
